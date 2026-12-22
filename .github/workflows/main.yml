@@ -19,6 +19,38 @@ jobs:
           mkdir -p build_src
           unzip -o "JarvisLauncher-0.3-source.zip" -d build_src
 
+      - name: Patch known Kotlin issues
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          base = Path("build_src/app/src/main/java/com/jarvis/launcher/home")
+
+          extras = base / "Extras.kt"
+          if extras.exists():
+              lines = extras.read_text(encoding="utf-8").splitlines()
+              idx = 50
+              line = lines[idx]
+              if "parent?.requestDisallowInterceptTouchEvent" not in line and "parent.requestDisallowInterceptTouchEvent" not in line:
+                  line = re.sub(
+                      r"(?<![A-Za-z0-9_?.])requestDisallowInterceptTouchEvent\s*\(",
+                      "parent?.requestDisallowInterceptTouchEvent(",
+                      line,
+                  )
+              lines[idx] = line
+              extras.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              print("Extras.kt:51 ->", line)
+
+          for fname, target in [("FolderOverlay.kt", 96), ("HomeActivity.kt", 413)]:
+              p = base / fname
+              if p.exists():
+                  lines = p.read_text(encoding="utf-8").splitlines()
+                  print(f"\n=== {fname} around line {target} ===")
+                  for n in range(max(1, target - 5), min(len(lines), target + 5) + 1):
+                      print(f"{n}: {lines[n - 1]}")
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
