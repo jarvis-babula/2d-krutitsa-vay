@@ -31,6 +31,10 @@ jobs:
             cp -r temp_extract/.[!.]* . 2>/dev/null || true
           fi
           rm -rf temp_extract
+          JS="app/src/main/java/com/jarvis/assistant/service/JarvisService.kt"
+          if [ -f "$JS" ] && ! grep -q "import com.jarvis.launcher.R" "$JS"; then
+            sed -i 's/^package com.jarvis.assistant.service/package com.jarvis.assistant.service\n\nimport com.jarvis.launcher.R/' "$JS"
+          fi
 
       - name: Установить Gradle 8.11.1
         if: hashFiles('gradlew') == ''
@@ -40,11 +44,18 @@ jobs:
 
       - name: Сборка Debug APK
         run: |
+          CMD="gradle"
           if [ -f "./gradlew" ]; then
             chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            gradle assembleDebug
+            CMD="./gradlew"
+          fi
+          if ! $CMD assembleDebug --console=plain > build.log 2>&1; then
+            grep -n "^e:" build.log || tail -n 30 build.log
+            echo "--- JarvisService.kt 118-132 ---"
+            nl -ba app/src/main/java/com/jarvis/assistant/service/JarvisService.kt 2>/dev/null | sed -n '118,132p' || true
+            echo "--- HomeActivity.kt 335-348 ---"
+            nl -ba app/src/main/java/com/jarvis/launcher/home/HomeActivity.kt 2>/dev/null | sed -n '335,348p' || true
+            exit 1
           fi
 
       - name: Загрузить готовый APK
