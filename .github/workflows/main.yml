@@ -41,10 +41,14 @@ jobs:
             sed -i 's/b\.setOnLongClickListener { onItemLongPress(b, it); true }/b.setOnLongClickListener { v -> onItemLongPress(b, it); true }/' "$HA"
           fi
 
-          EX="app/src/main/java/com/jarvis/launcher/home/Extras.kt"
-          if [ -f "$EX" ]; then
-            sed -i 's/requestDisallowInterceptToucheEvent/requestDisallowInterceptTouchEvent/g' "$EX"
-          fi
+          python3 -c '
+          import pathlib, re
+          p = pathlib.Path("app/src/main/java/com/jarvis/launcher/home/Extras.kt")
+          if p.exists():
+              t = p.read_text(encoding="utf-8")
+              t = re.sub(r"requestDisallowIntercept[^\s(]+", "requestDisallowInterceptTouchEvent", t)
+              p.write_text(t, encoding="utf-8")
+          '
 
           FO="app/src/main/java/com/jarvis/launcher/home/FolderOverlay.kt"
           if [ -f "$FO" ]; then
