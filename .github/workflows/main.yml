@@ -43,8 +43,7 @@ jobs:
 
           EX="app/src/main/java/com/jarvis/launcher/home/Extras.kt"
           if [ -f "$EX" ]; then
-            sed -i '51s/\([^?.]\)requestDisallowInterceptTouchEvent/\1parent?.requestDisallowInterceptTouchEvent/' "$EX"
-            sed -i '51s/^requestDisallowInterceptTouchEvent/parent?.requestDisallowInterceptTouchEvent/' "$EX"
+            sed -i 's/requestDisallowInterceptToucheEvent/requestDisallowInterceptTouchEvent/g' "$EX"
           fi
 
           FO="app/src/main/java/com/jarvis/launcher/home/FolderOverlay.kt"
@@ -67,10 +66,6 @@ jobs:
           fi
           if ! $CMD assembleDebug --console=plain > build.log 2>&1; then
             grep -n "^e:" build.log || tail -n 30 build.log
-            echo "--- Extras.kt:51 ---"
-            sed -n '51p' app/src/main/java/com/jarvis/launcher/home/Extras.kt 2>/dev/null || true
-            echo "--- FolderOverlay.kt:96 ---"
-            sed -n '96p' app/src/main/java/com/jarvis/launcher/home/FolderOverlay.kt 2>/dev/null || true
             exit 1
           fi
 
