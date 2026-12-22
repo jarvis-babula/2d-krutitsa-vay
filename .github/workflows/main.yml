@@ -17,45 +17,20 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Автопатч JarvisService.kt и HomeActivity.kt
+      - name: Распаковка архива
         run: |
-          python3 - << 'EOF'
-          from pathlib import Path
-          import re
-
-          js = Path("app/src/main/java/com/jarvis/assistant/service/JarvisService.kt")
-          if js.exists():
-              t = js.read_text(encoding="utf-8")
-              if "import com.jarvis.launcher.R" not in t:
-                  t = t.replace(
-                      "package com.jarvis.assistant.service",
-                      "package com.jarvis.assistant.service\n\nimport com.jarvis.launcher.R",
-                      1,
-                  )
-              if "NotificationCompat" in t and "import androidx.core.app.NotificationCompat" not in t:
-                  t = t.replace(
-                      "import com.jarvis.launcher.R",
-                      "import com.jarvis.launcher.R\nimport androidx.core.app.NotificationCompat",
-                      1,
-                  )
-              js.write_text(t, encoding="utf-8")
-
-          ha = Path("app/src/main/java/com/jarvis/launcher/home/HomeActivity.kt")
-          if ha.exists():
-              lines = ha.read_text(encoding="utf-8").splitlines()
-              idx = 341
-              if idx < len(lines):
-                  line = lines[idx]
-                  if re.search(r"\(\s*it\s*\)", line):
-                      lines[idx] = re.sub(r"\(\s*it\s*\)", "(item)", line, count=1)
-                  elif re.search(r",\s*it\s*([,)])", line):
-                      lines[idx] = re.sub(r",\s*it\s*([,)])", r", item\1", line, count=1)
-                  elif re.search(r"\(\s*view\s*\)", line):
-                      lines[idx] = re.sub(r"\(\s*view\s*\)", "(item)", line, count=1)
-                  elif re.search(r",\s*view\s*([,)])", line):
-                      lines[idx] = re.sub(r",\s*view\s*([,)])", r", item\1", line, count=1)
-                  ha.write_text("\n".join(lines) + "\n", encoding="utf-8")
-          EOF
+          ZIP_FILE=$(ls -1 *.zip | head -n 1)
+          mkdir -p temp_extract
+          unzip -q "$ZIP_FILE" -d temp_extract
+          if [ $(ls -A temp_extract | wc -l) -eq 1 ] && [ -d "temp_extract/$(ls -A temp_extract)" ]; then
+            SUBDIR=$(ls -A temp_extract)
+            cp -r temp_extract/"$SUBDIR"/* .
+            cp -r temp_extract/"$SUBDIR"/.[!.]* . 2>/dev/null || true
+          else
+            cp -r temp_extract/* .
+            cp -r temp_extract/.[!.]* . 2>/dev/null || true
+          fi
+          rm -rf temp_extract
 
       - name: Установить Gradle 8.11.1
         if: hashFiles('gradlew') == ''
@@ -65,20 +40,11 @@ jobs:
 
       - name: Сборка Debug APK
         run: |
-          set -o pipefail
           if [ -f "./gradlew" ]; then
             chmod +x gradlew
-            ./gradlew assembleDebug --console=plain || {
-              echo "=== HomeActivity.kt 335-348 ==="
-              nl -ba app/src/main/java/com/jarvis/launcher/home/HomeActivity.kt | sed -n '335,348p'
-              exit 1
-            }
+            ./gradlew assembleDebug
           else
-            gradle assembleDebug --console=plain || {
-              echo "=== HomeActivity.kt 335-348 ==="
-              nl -ba app/src/main/java/com/jarvis/launcher/home/HomeActivity.kt | sed -n '335,348p'
-              exit 1
-            }
+            gradle assembleDebug
           fi
 
       - name: Загрузить готовый APK
