@@ -19,7 +19,7 @@ jobs:
           mkdir -p build_src
           unzip -o "JarvisLauncher-0.3-source.zip" -d build_src
 
-      - name: Patch known Kotlin issues
+      - name: Auto-patch Kotlin errors
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -32,23 +32,45 @@ jobs:
               lines = extras.read_text(encoding="utf-8").splitlines()
               idx = 50
               line = lines[idx]
-              if "parent?.requestDisallowInterceptTouchEvent" not in line and "parent.requestDisallowInterceptTouchEvent" not in line:
+              line = re.sub(
+                  r"(\??\.)requestDisallowInterceptTouchEvent\s*\(",
+                  r"\1parent?.requestDisallowInterceptTouchEvent(",
+                  line,
+              )
+              if "parent?.requestDisallowInterceptTouchEvent" not in line:
                   line = re.sub(
-                      r"(?<![A-Za-z0-9_?.])requestDisallowInterceptTouchEvent\s*\(",
+                      r"\brequestDisallowInterceptTouchEvent\s*\(",
                       "parent?.requestDisallowInterceptTouchEvent(",
                       line,
                   )
               lines[idx] = line
               extras.write_text("\n".join(lines) + "\n", encoding="utf-8")
-              print("Extras.kt:51 ->", line)
+              print("PATCHED Extras.kt:51 ->", line)
 
-          for fname, target in [("FolderOverlay.kt", 96), ("HomeActivity.kt", 413)]:
-              p = base / fname
-              if p.exists():
-                  lines = p.read_text(encoding="utf-8").splitlines()
-                  print(f"\n=== {fname} around line {target} ===")
-                  for n in range(max(1, target - 5), min(len(lines), target + 5) + 1):
-                      print(f"{n}: {lines[n - 1]}")
+          folder = base / "FolderOverlay.kt"
+          if folder.exists():
+              lines = folder.read_text(encoding="utf-8").splitlines()
+              idx = 95
+              print("BEFORE FolderOverlay.kt:96 ->", lines[idx])
+              lines[idx] = re.sub(r"\blabels\s*=\s*", "", lines[idx])
+              folder.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              print("PATCHED FolderOverlay.kt:96 ->", lines[idx])
+
+          home = base / "HomeActivity.kt"
+          if home.exists():
+              lines = home.read_text(encoding="utf-8").splitlines()
+              idx = 412
+              col = 62
+              line = lines[idx]
+              print("BEFORE HomeActivity.kt:413 ->", line)
+              m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)", line[col:])
+              if m:
+                  ident = m.group(1)
+                  repl = f"({ident}.tag as com.jarvis.launcher.data.ItemInfo)"
+                  line = line[:col] + repl + line[col + len(ident):]
+                  lines[idx] = line
+                  home.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                  print("PATCHED HomeActivity.kt:413 ->", line)
           PY
 
       - name: Set up JDK 17
@@ -66,7 +88,6 @@ jobs:
         run: |
           GRADLE_FILE=$(find build_src -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          echo "Собираю проект в папке: $PROJECT_DIR"
           cd "$PROJECT_DIR"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           if [ -f "./gradlew" ]; then
