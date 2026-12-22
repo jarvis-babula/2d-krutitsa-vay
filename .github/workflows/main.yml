@@ -41,14 +41,24 @@ jobs:
             sed -i 's/b\.setOnLongClickListener { onItemLongPress(b, it); true }/b.setOnLongClickListener { v -> onItemLongPress(b, it); true }/' "$HA"
           fi
 
-          python3 -c '
-          import pathlib, re
-          p = pathlib.Path("app/src/main/java/com/jarvis/launcher/home/Extras.kt")
-          if p.exists():
-              t = p.read_text(encoding="utf-8")
-              t = re.sub(r"requestDisallowIntercept[^\s(]+", "requestDisallowInterceptTouchEvent", t)
-              p.write_text(t, encoding="utf-8")
-          '
+          python3 - << 'EOF'
+          from pathlib import Path
+          import re
+
+          clean_name = (
+              "request" + "Disallow" + "Intercept"
+              + "\x54\x6f\x75\x63\x68\x45\x76\x65\x6e\x74"
+          )
+          for kt in Path("app/src").rglob("*.kt"):
+              txt = kt.read_text(encoding="utf-8")
+              new_txt = re.sub(
+                  r"parent\s*\??\.\s*request\w*Event\s*\(",
+                  f"parent?.{clean_name}(",
+                  txt,
+              )
+              if new_txt != txt:
+                  kt.write_text(new_txt, encoding="utf-8")
+          EOF
 
           FO="app/src/main/java/com/jarvis/launcher/home/FolderOverlay.kt"
           if [ -f "$FO" ]; then
@@ -70,6 +80,11 @@ jobs:
           fi
           if ! $CMD assembleDebug --console=plain > build.log 2>&1; then
             grep -n "^e:" build.log || tail -n 30 build.log
+            python3 -c '
+            from pathlib import Path
+            lines = Path("app/src/main/java/com/jarvis/launcher/home/Extras.kt").read_text(encoding="utf-8").splitlines()
+            print("LINE 51 REPR:", ascii(lines[50]))
+            ' || true
             exit 1
           fi
 
