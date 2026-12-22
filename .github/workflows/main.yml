@@ -20,7 +20,7 @@ jobs:
       - name: Распаковка архива и патч
         run: |
           mkdir -p temp_extract
-          unzip -q "JarvisLauncher-0.2-source.zip" -d temp_extract
+          unzip -q "JarvisLauncher-0.3-source.zip" -d temp_extract
           if [ $(ls -A temp_extract | wc -l) -eq 1 ] && [ -d "temp_extract/$(ls -A temp_extract)" ]; then
             SUBDIR=$(ls -A temp_extract)
             cp -r temp_extract/"$SUBDIR"/* .
@@ -62,5 +62,5 @@ jobs:
       - name: Загрузить готовый APK
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisLauncher-0.2-APK
+          name: JarvisLauncher-0.3-APK
           path: "**/build/outputs/apk/debug/*.apk"
