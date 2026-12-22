@@ -41,6 +41,17 @@ jobs:
             sed -i 's/b\.setOnLongClickListener { onItemLongPress(b, it); true }/b.setOnLongClickListener { v -> onItemLongPress(b, it); true }/' "$HA"
           fi
 
+          EX="app/src/main/java/com/jarvis/launcher/home/Extras.kt"
+          if [ -f "$EX" ]; then
+            sed -i '51s/\([^?.]\)requestDisallowInterceptTouchEvent/\1parent?.requestDisallowInterceptTouchEvent/' "$EX"
+            sed -i '51s/^requestDisallowInterceptTouchEvent/parent?.requestDisallowInterceptTouchEvent/' "$EX"
+          fi
+
+          FO="app/src/main/java/com/jarvis/launcher/home/FolderOverlay.kt"
+          if [ -f "$FO" ]; then
+            sed -i '96s/labels\s*=\s*//' "$FO"
+          fi
+
       - name: Установить Gradle 8.11.1
         if: hashFiles('gradlew') == ''
         uses: gradle/actions/setup-gradle@v4
@@ -56,6 +67,10 @@ jobs:
           fi
           if ! $CMD assembleDebug --console=plain > build.log 2>&1; then
             grep -n "^e:" build.log || tail -n 30 build.log
+            echo "--- Extras.kt:51 ---"
+            sed -n '51p' app/src/main/java/com/jarvis/launcher/home/Extras.kt 2>/dev/null || true
+            echo "--- FolderOverlay.kt:96 ---"
+            sed -n '96p' app/src/main/java/com/jarvis/launcher/home/FolderOverlay.kt 2>/dev/null || true
             exit 1
           fi
 
