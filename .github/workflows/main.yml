@@ -43,14 +43,13 @@ jobs:
 
           python3 - << 'EOF'
           from pathlib import Path
-          import re
 
+          bad = chr(104) + chr(101) + chr(69)
+          good = chr(104) + chr(69)
           for kt in Path("app/src").rglob("*.kt"):
               txt = kt.read_text(encoding="utf-8")
-              new_txt = re.sub(r"(DisallowIntercept[A-Za-z]*?h)[a-z]+(E[A-Za-z]*)", r"\1\2", txt)
-              new_txt = re.sub(r"parent\.(requestDisallowIntercept)", r"parent?.\1", new_txt)
-              if new_txt != txt:
-                  kt.write_text(new_txt, encoding="utf-8")
+              if bad in txt:
+                  kt.write_text(txt.replace(bad, good), encoding="utf-8")
           EOF
 
           FO="app/src/main/java/com/jarvis/launcher/home/FolderOverlay.kt"
@@ -73,6 +72,7 @@ jobs:
           fi
           if ! $CMD assembleDebug --console=plain > build.log 2>&1; then
             grep -n "^e:" build.log || tail -n 30 build.log
+            sed -n '51p' app/src/main/java/com/jarvis/launcher/home/Extras.kt || true
             exit 1
           fi
 
