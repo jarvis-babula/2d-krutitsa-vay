@@ -1,0 +1,88 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачать репозиторий
+        uses: actions/checkout@v4
+
+      - name: Установить Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Автопатч JarvisService.kt и HomeActivity.kt
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          import re
+
+          js = Path("app/src/main/java/com/jarvis/assistant/service/JarvisService.kt")
+          if js.exists():
+              t = js.read_text(encoding="utf-8")
+              if "import com.jarvis.launcher.R" not in t:
+                  t = t.replace(
+                      "package com.jarvis.assistant.service",
+                      "package com.jarvis.assistant.service\n\nimport com.jarvis.launcher.R",
+                      1,
+                  )
+              if "NotificationCompat" in t and "import androidx.core.app.NotificationCompat" not in t:
+                  t = t.replace(
+                      "import com.jarvis.launcher.R",
+                      "import com.jarvis.launcher.R\nimport androidx.core.app.NotificationCompat",
+                      1,
+                  )
+              js.write_text(t, encoding="utf-8")
+
+          ha = Path("app/src/main/java/com/jarvis/launcher/home/HomeActivity.kt")
+          if ha.exists():
+              lines = ha.read_text(encoding="utf-8").splitlines()
+              idx = 341
+              if idx < len(lines):
+                  line = lines[idx]
+                  if re.search(r"\(\s*it\s*\)", line):
+                      lines[idx] = re.sub(r"\(\s*it\s*\)", "(item)", line, count=1)
+                  elif re.search(r",\s*it\s*([,)])", line):
+                      lines[idx] = re.sub(r",\s*it\s*([,)])", r", item\1", line, count=1)
+                  elif re.search(r"\(\s*view\s*\)", line):
+                      lines[idx] = re.sub(r"\(\s*view\s*\)", "(item)", line, count=1)
+                  elif re.search(r",\s*view\s*([,)])", line):
+                      lines[idx] = re.sub(r",\s*view\s*([,)])", r", item\1", line, count=1)
+                  ha.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          EOF
+
+      - name: Установить Gradle 8.11.1
+        if: hashFiles('gradlew') == ''
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Сборка Debug APK
+        run: |
+          set -o pipefail
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --console=plain || {
+              echo "=== HomeActivity.kt 335-348 ==="
+              nl -ba app/src/main/java/com/jarvis/launcher/home/HomeActivity.kt | sed -n '335,348p'
+              exit 1
+            }
+          else
+            gradle assembleDebug --console=plain || {
+              echo "=== HomeActivity.kt 335-348 ==="
+              nl -ba app/src/main/java/com/jarvis/launcher/home/HomeActivity.kt | sed -n '335,348p'
+              exit 1
+            }
+          fi
+
+      - name: Загрузить готовый APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JarvisLauncher-APK
+          path: "**/build/outputs/apk/debug/*.apk"
