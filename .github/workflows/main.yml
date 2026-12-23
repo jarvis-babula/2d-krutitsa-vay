@@ -19,60 +19,6 @@ jobs:
           mkdir -p build_src
           unzip -o "JarvisLauncher-0.4-source (1).zip" -d build_src
 
-      - name: Auto-patch Kotlin errors
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          base = Path("build_src/app/src/main/java/com/jarvis/launcher/home")
-
-          extras = base / "Extras.kt"
-          if extras.exists():
-              lines = extras.read_text(encoding="utf-8").splitlines()
-              idx = 50
-              line = lines[idx]
-              line = re.sub(
-                  r"(\??\.)requestDisallowInterceptTouchEvent\s*\(",
-                  r"\1parent?.requestDisallowInterceptTouchEvent(",
-                  line,
-              )
-              if "parent?.requestDisallowInterceptTouchEvent" not in line:
-                  line = re.sub(
-                      r"\brequestDisallowInterceptTouchEvent\s*\(",
-                      "parent?.requestDisallowInterceptTouchEvent(",
-                      line,
-                  )
-              lines[idx] = line
-              extras.write_text("\n".join(lines) + "\n", encoding="utf-8")
-              print("PATCHED Extras.kt:51 ->", line)
-
-          folder = base / "FolderOverlay.kt"
-          if folder.exists():
-              lines = folder.read_text(encoding="utf-8").splitlines()
-              idx = 95
-              print("BEFORE FolderOverlay.kt:96 ->", lines[idx])
-              lines[idx] = re.sub(r"\blabels\s*=\s*", "", lines[idx])
-              folder.write_text("\n".join(lines) + "\n", encoding="utf-8")
-              print("PATCHED FolderOverlay.kt:96 ->", lines[idx])
-
-          home = base / "HomeActivity.kt"
-          if home.exists():
-              lines = home.read_text(encoding="utf-8").splitlines()
-              idx = 412
-              col = 62
-              line = lines[idx]
-              print("BEFORE HomeActivity.kt:413 ->", line)
-              m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)", line[col:])
-              if m:
-                  ident = m.group(1)
-                  repl = f"({ident}.tag as com.jarvis.launcher.data.ItemInfo)"
-                  line = line[:col] + repl + line[col + len(ident):]
-                  lines[idx] = line
-                  home.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                  print("PATCHED HomeActivity.kt:413 ->", line)
-          PY
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -88,6 +34,7 @@ jobs:
         run: |
           GRADLE_FILE=$(find build_src -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
+          echo "Собираю проект в папке: $PROJECT_DIR"
           cd "$PROJECT_DIR"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           if [ -f "./gradlew" ]; then
@@ -100,6 +47,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisLauncher-0.3-debug
+          name: JarvisLauncher-0.4-debug
           path: build_src/**/outputs/apk/debug/*.apk
           if-no-files-found: error
