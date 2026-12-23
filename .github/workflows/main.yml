@@ -17,7 +17,7 @@ jobs:
         run: |
           rm -rf build_src
           mkdir -p build_src
-          unzip -o "JarvisLauncher-0.4-source(1).zip" -d build_src
+          unzip -o "JarvisLauncher-0.4-source (1).zip" -d build_src
 
       - name: Auto-patch Kotlin errors
         run: |
