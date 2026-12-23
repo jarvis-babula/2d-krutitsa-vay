@@ -19,6 +19,80 @@ jobs:
           mkdir -p build_src
           unzip -o "JarvisLauncher-0.4-source (1).zip" -d build_src
 
+      - name: Auto-patch Kotlin errors (0.4)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("build_src")
+          base = root / "app/src/main/java/com/jarvis/launcher/home"
+          all_kt = list(root.rglob("*.kt"))
+
+          extras = base / "Extras.kt"
+          if extras.exists():
+              lines = extras.read_text(encoding="utf-8").splitlines()
+              idx = 50
+              line = lines[idx]
+              line = re.sub(
+                  r"(\??\.)requestDisallowInterceptTouchEvent\s*\(",
+                  r"\1parent?.requestDisallowInterceptTouchEvent(",
+                  line,
+              )
+              if "parent?.requestDisallowInterceptTouchEvent" not in line:
+                  line = re.sub(
+                      r"\brequestDisallowInterceptTouchEvent\s*\(",
+                      "parent?.requestDisallowInterceptTouchEvent(",
+                      line,
+                  )
+              lines[idx] = line
+              extras.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              print("PATCHED Extras.kt:51 ->", line)
+
+          folder = base / "FolderOverlay.kt"
+          if folder.exists():
+              lines = folder.read_text(encoding="utf-8").splitlines()
+              idx = 95
+              lines[idx] = re.sub(r"\blabels\s*=\s*", "", lines[idx])
+              folder.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              print("PATCHED FolderOverlay.kt:96 ->", lines[idx])
+
+          home = base / "HomeActivity.kt"
+          if home.exists():
+              lines = home.read_text(encoding="utf-8").splitlines()
+
+              idx414 = 413
+              col414 = 62
+              line = lines[idx414]
+              m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)", line[col414:])
+              if m:
+                  ident = m.group(1)
+                  repl = f"({ident}.tag as com.jarvis.launcher.data.ItemInfo)"
+                  lines[idx414] = line[:col414] + repl + line[col414 + len(ident):]
+                  print("PATCHED HomeActivity.kt:414 ->", lines[idx414])
+
+              note_ref = None
+              for kt in all_kt:
+                  txt = kt.read_text(encoding="utf-8")
+                  if re.search(r"\b(?:const\s+)?val\s+NOTE_KEY\b", txt):
+                      pkg_m = re.search(r"^\s*package\s+([A-Za-z0-9_.]+)", txt, re.M)
+                      pkg = pkg_m.group(1) + "." if pkg_m else ""
+                      obj_m = re.search(r"\b(?:object|class)\s+([A-Za-z0-9_]+)\s*\{[^}]*\bNOTE_KEY\b", txt, re.S)
+                      if obj_m and obj_m.group(1) != "Companion":
+                          note_ref = f"{pkg}{obj_m.group(1)}.NOTE_KEY"
+                      else:
+                          note_ref = f"{pkg}NOTE_KEY"
+                      break
+              if not note_ref:
+                  note_ref = '"note_key"'
+
+              idx690 = 689
+              lines[idx690] = re.sub(r"\bNOTE_KEY\b", note_ref, lines[idx690])
+              print("PATCHED HomeActivity.kt:690 ->", lines[idx690])
+
+              home.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -34,7 +108,6 @@ jobs:
         run: |
           GRADLE_FILE=$(find build_src -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
           PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          echo "Собираю проект в папке: $PROJECT_DIR"
           cd "$PROJECT_DIR"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           if [ -f "./gradlew" ]; then
