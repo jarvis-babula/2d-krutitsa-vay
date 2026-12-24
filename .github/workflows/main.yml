@@ -10,143 +10,65 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Unzip source (and apply update zip if present)
+      - name: Unzip
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import shutil
-          import zipfile
+          rm -rf src_build && mkdir -p src_build
+          ZIP=$(ls -S *.zip | grep -vi '^update' | head -n 1)
+          unzip -o "$ZIP" -d src_build
+          for u in update*.zip; do
+            [ -f "$u" ] && unzip -o "$u" -d src_build
+          done
 
-          build_src = Path("build_src")
-          update_tmp = Path("update_tmp")
-          shutil.rmtree(build_src, ignore_errors=True)
-          shutil.rmtree(update_tmp, ignore_errors=True)
-          build_src.mkdir()
-
-          zips = sorted(Path(".").glob("*.zip"), key=lambda p: p.stat().st_size, reverse=True)
-          if not zips:
-              raise SystemExit("В корне репозитория не найден ни один .zip файл")
-
-          base_zip = next((z for z in zips if not z.name.lower().startswith("update")), zips[0])
-          update_zips = sorted(
-              (z for z in zips if z != base_zip and z.name.lower().startswith("update")),
-              key=lambda p: p.stat().st_mtime,
-          )
-
-          print("Базовый архив:", base_zip.name)
-          with zipfile.ZipFile(base_zip) as zf:
-              zf.extractall(build_src)
-
-          gradle_files = [
-              p for p in build_src.rglob("*")
-              if p.name in {"settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"}
-              and len(p.relative_to(build_src).parts) <= 4
-          ]
-          gradle_files.sort(key=lambda p: (0 if p.name.startswith("settings") else 1, len(p.parts)))
-          proj = gradle_files[0].parent.resolve()
-          print("Корень проекта:", proj)
-
-          for upd_zip in update_zips:
-              print("Применяю обновление:", upd_zip.name)
-              shutil.rmtree(update_tmp, ignore_errors=True)
-              update_tmp.mkdir()
-              with zipfile.ZipFile(upd_zip) as zf:
-                  zf.extractall(update_tmp)
-
-              src_root = update_tmp
-              while True:
-                  entries = [p for p in src_root.iterdir() if p.name != "__MACOSX"]
-                  if len(entries) == 1 and entries[0].is_dir() and entries[0].name not in {"app", "src", "gradle", "res", "java"}:
-                      src_root = entries[0]
-                  else:
-                      break
-
-              for f in sorted(src_root.rglob("*")):
-                  if not f.is_file() or "__MACOSX" in f.parts:
-                      continue
-                  rel = f.relative_to(src_root)
-                  if rel.parts[0] == "src" and (proj / "app" / "src").exists():
-                      dest = proj / "app" / rel
-                  else:
-                      dest = proj / rel
-                  dest.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(f, dest)
-          PY
-
-      - name: Ensure fallback resources exist
+      - name: Add missing resources
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          RES=$(find src_build -type d -path '*/app/src/main/res' | head -n 1)
+          mkdir -p "$RES/values" "$RES/drawable"
+          if ! grep -rq 'name="Theme.Jarvis"' "$RES"/values*; then
+            cat > "$RES/values/missing_themes.xml" <<'XML'
+          <resources>
+              <style name="Theme.Jarvis" parent="@android:style/Theme.DeviceDefault.NoActionBar" />
+              <style name="Theme.Jarvis.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
+                  <item name="android:windowIsTranslucent">true</item>
+                  <item name="android:windowBackground">@android:color/transparent</item>
+                  <item name="android:backgroundDimEnabled">false</item>
+              </style>
+          </resources>
+          XML
+          fi
+          if ! ls "$RES"/drawable*/ic_notification.* >/dev/null 2>&1; then
+            cat > "$RES/drawable/ic_notification.xml" <<'XML'
+          <vector xmlns:android="http://android.com"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z"/>
+          </vector>
+          XML
+          fi
 
-          res_dir = next(Path("build_src").rglob("app/src/main/res"), None)
-          if not res_dir:
-              raise SystemExit(0)
-
-          if not list(res_dir.glob("drawable*/ic_notification.*")):
-              drawable_dir = res_dir / "drawable"
-              drawable_dir.mkdir(parents=True, exist_ok=True)
-              (drawable_dir / "ic_notification.xml").write_text(
-                  '<vector xmlns:android="http://android.com"\n'
-                  '    android:width="24dp"\n'
-                  '    android:height="24dp"\n'
-                  '    android:viewportWidth="24"\n'
-                  '    android:viewportHeight="24">\n'
-                  '    <path\n'
-                  '        android:fillColor="#FFFFFFFF"\n'
-                  '        android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z"/>\n'
-                  '</vector>\n',
-                  encoding="utf-8",
-              )
-
-          values_xml = "\n".join(
-              p.read_text(encoding="utf-8", errors="ignore")
-              for p in res_dir.glob("values*/*.xml")
-          )
-          if 'name="Theme.Jarvis.Transparent"' not in values_xml:
-              values_dir = res_dir / "values"
-              values_dir.mkdir(parents=True, exist_ok=True)
-              (values_dir / "missing_fix.xml").write_text(
-                  '<resources>\n'
-                  '    <style name="Theme.Jarvis.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">\n'
-                  '        <item name="android:windowIsTranslucent">true</item>\n'
-                  '        <item name="android:windowBackground">@android:color/transparent</item>\n'
-                  '        <item name="android:backgroundDimEnabled">false</item>\n'
-                  '    </style>\n'
-                  '</resources>\n',
-                  encoding="utf-8",
-              )
-          PY
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle 8.11.1
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
       - name: Build Debug APK
         run: |
-          GRADLE_FILE=$(find build_src -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          cd "$PROJECT_DIR"
+          ROOT=$(dirname "$(find src_build -maxdepth 3 -name 'settings.gradle*' | head -n 1)")
+          cd "$ROOT"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon
-          else
-            gradle assembleDebug --no-daemon
-          fi
+          [ -f ./gradlew ] && chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon || gradle assembleDebug --no-daemon
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: KiraLauncher-debug-apk
-          path: build_src/**/outputs/apk/debug/*.apk
+          path: src_build/**/outputs/apk/debug/*.apk
           if-no-files-found: error
