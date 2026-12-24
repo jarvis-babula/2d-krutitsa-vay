@@ -1,8 +1,8 @@
-name: Build APK
+name: Build KiraLauncher APK
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -13,120 +13,44 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip base 0.4 and apply update (9).zip
+      - name: Extract KiraLauncher.zip
         run: |
-          rm -rf build_src update_tmp
-          mkdir -p build_src update_tmp
+          if [ ! -f "KiraLauncher.zip" ]; then
+            echo "Файл KiraLauncher.zip не найден в корне репозитория"
+            exit 1
+          fi
+          rm -rf extracted
+          mkdir -p extracted
+          unzip -o "KiraLauncher.zip" -d extracted
 
-          unzip -o "JarvisLauncher-0.4-source (1).zip" -d build_src
-          unzip -o "update (9).zip" -d update_tmp
-
-          GRADLE_FILE=$(find build_src -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          echo "Корень проекта: $PROJECT_DIR"
-
-          python3 - "$PROJECT_DIR" <<'PY'
-          from pathlib import Path
-          import shutil
-          import sys
-
-          proj = Path(sys.argv[1]).resolve()
-          upd = Path("update_tmp").resolve()
-
-          src_root = upd
-          while True:
-              entries = [p for p in src_root.iterdir() if p.name != "__MACOSX"]
-              if len(entries) == 1 and entries[0].is_dir() and entries[0].name not in {"app", "src", "gradle", "res", "java"}:
-                  src_root = entries[0]
-              else:
-                  break
-
-          copied = []
-          for f in sorted(src_root.rglob("*")):
-              if not f.is_file() or "__MACOSX" in f.parts:
-                  continue
-              rel = f.relative_to(src_root)
-              if rel.parts[0] == "src" and (proj / "app" / "src").exists():
-                  dest = proj / "app" / rel
-              else:
-                  dest = proj / rel
-              dest.parent.mkdir(parents=True, exist_ok=True)
-              shutil.copy2(f, dest)
-              copied.append(str(dest.relative_to(proj)))
-
-          print(f"Скопировано файлов из update (9).zip: {len(copied)}")
-          for c in copied:
-              print(" ->", c)
-          PY
-
-      - name: Safe fallback fixes and missing resources
+      - name: Locate Android project root
+        id: project
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          base = next(Path("build_src").rglob("com/jarvis/launcher/home"), None)
-          if base:
-              extras = base / "Extras.kt"
-              if extras.exists():
-                  txt = extras.read_text(encoding="utf-8")
-                  new_txt = re.sub(
-                      r"(?<!parent\?)(?<!parent)(\??\.)requestDisallowInterceptTouchEvent\s*\(",
-                      r"\1parent?.requestDisallowInterceptTouchEvent(",
-                      txt,
-                  )
-                  if new_txt != txt:
-                      extras.write_text(new_txt, encoding="utf-8")
-                      print("Applied safe fix in Extras.kt")
-
-              home = base / "HomeActivity.kt"
-              if home.exists():
-                  lines = home.read_text(encoding="utf-8").splitlines()
-                  changed = False
-                  for i, line in enumerate(lines):
-                      if re.search(r"\bNOTE_KEY\b", line) and not re.search(r"\bval\s+NOTE_KEY\b", line):
-                          lines[i] = re.sub(r"(?:[A-Za-z_][A-Za-z0-9_]*\.)*NOTE_KEY\b", '"note_key"', line)
-                          changed = True
-                  if changed:
-                      home.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                      print("Applied safe NOTE_KEY fix in HomeActivity.kt")
-
-          res_dir = next(Path("build_src").rglob("app/src/main/res"), None)
-          if res_dir and not list(res_dir.glob("drawable*/ic_notification.*")):
-              drawable_dir = res_dir / "drawable"
-              drawable_dir.mkdir(parents=True, exist_ok=True)
-              (drawable_dir / "ic_notification.xml").write_text(
-                  '<vector xmlns:android="http://android.com"\n'
-                  '    android:width="24dp"\n'
-                  '    android:height="24dp"\n'
-                  '    android:viewportWidth="24"\n'
-                  '    android:viewportHeight="24">\n'
-                  '    <path\n'
-                  '        android:fillColor="#FFFFFFFF"\n'
-                  '        android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z"/>\n'
-                  '</vector>\n',
-                  encoding="utf-8",
-              )
-              print("Created missing drawable/ic_notification.xml")
-          PY
+          BUILD_FILE=$(find extracted -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
+          if [ -z "$BUILD_FILE" ]; then
+            echo "Внутри KiraLauncher.zip не найден build.gradle или settings.gradle"
+            find extracted -maxdepth 3
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$BUILD_FILE")
+          echo "Найден проект в папке: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle 8.11.1
+      - name: Set up Gradle (fallback if no gradlew)
+        if: ${{ hashFiles(format('{0}/gradlew', steps.project.outputs.dir)) == '' }}
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
       - name: Build Debug APK
+        working-directory: ${{ steps.project.outputs.dir }}
         run: |
-          GRADLE_FILE=$(find build_src -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1)
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          cd "$PROJECT_DIR"
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
             ./gradlew assembleDebug --no-daemon
@@ -134,9 +58,9 @@ jobs:
             gradle assembleDebug --no-daemon
           fi
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: JarvisLauncher-0.4-update9-debug
-          path: build_src/**/outputs/apk/debug/*.apk
+          name: KiraLauncher-debug-apk
+          path: ${{ steps.project.outputs.dir }}/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
