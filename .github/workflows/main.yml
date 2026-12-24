@@ -1,83 +1,38 @@
-name: Build APK
+
+name: Build KiraLauncher APK
 
 on:
-  push:
-    branches: [ "main", "master" ]
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Download project
+        uses: actions/checkout@v4
 
-      - name: Unzip
-        run: |
-          rm -rf src_build && mkdir -p src_build
-          ZIP=$(ls -S *.zip | grep -vi '^update' | head -n 1)
-          unzip -o "$ZIP" -d src_build
-          for u in update*.zip; do
-            [ -f "$u" ] && unzip -o "$u" -d src_build
-          done
-
-      - name: Fix R imports and missing resources
-        run: |
-          RES=$(find src_build -type d -path '*/app/src/main/res' | head -n 1)
-          mkdir -p "$RES/values" "$RES/drawable"
-          if ! grep -rq 'name="Theme.Jarvis"' "$RES"/values*; then
-            cat > "$RES/values/missing_themes.xml" <<'XML'
-          <resources>
-              <style name="Theme.Jarvis" parent="@android:style/Theme.DeviceDefault.NoActionBar" />
-              <style name="Theme.Jarvis.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
-                  <item name="android:windowIsTranslucent">true</item>
-                  <item name="android:windowBackground">@android:color/transparent</item>
-                  <item name="android:backgroundDimEnabled">false</item>
-              </style>
-          </resources>
-          XML
-          fi
-          if ! ls "$RES"/drawable*/ic_notification.* >/dev/null 2>&1; then
-            cat > "$RES/drawable/ic_notification.xml" <<'XML'
-          <vector xmlns:android="http://android.com"
-              android:width="24dp"
-              android:height="24dp"
-              android:viewportWidth="24"
-              android:viewportHeight="24">
-              <path
-                  android:fillColor="#FFFFFFFF"
-                  android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z"/>
-          </vector>
-          XML
-          fi
-          NS=$(grep -rhoE 'namespace\s*=?\s*["'\''][^"'\'']+["'\'']' src_build/app/build.gradle* | head -n 1 | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/')
-          [ -z "$NS" ] && NS="com.jarvis.assistant"
-          echo "Using R namespace: $NS.R"
-          find src_build -name '*.kt' | while read -r f; do
-            sed -i -E "s/^import [A-Za-z0-9_.]+\.R$/import $NS.R/" "$f"
-            if grep -qE '\bR\.(id|layout|drawable|string|color|style|xml|mipmap|dimen|attr)\b' "$f" && ! grep -q "^import $NS\.R$" "$f"; then
-              sed -i "0,/^package /s//&\n\nimport $NS.R/" "$f"
-            fi
-          done
-
-      - uses: actions/setup-java@v4
+      - name: Install Java
+        uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Debug APK
+      - name: Build APK
         run: |
-          ROOT=$(dirname "$(find src_build -maxdepth 3 -name 'settings.gradle*' | head -n 1)")
-          cd "$ROOT"
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
-          [ -f ./gradlew ] && chmod +x ./gradlew && ./gradlew assembleDebug --no-daemon || gradle assembleDebug --no-daemon
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: KiraLauncher-debug-apk
-          path: src_build/**/outputs/apk/debug/*.apk
+          name: KiraLauncher-APK
+          path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
