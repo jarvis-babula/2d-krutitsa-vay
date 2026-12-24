@@ -21,7 +21,7 @@ jobs:
             [ -f "$u" ] && unzip -o "$u" -d src_build
           done
 
-      - name: Add missing resources
+      - name: Fix R imports and missing resources
         run: |
           RES=$(find src_build -type d -path '*/app/src/main/res' | head -n 1)
           mkdir -p "$RES/values" "$RES/drawable"
@@ -50,6 +50,15 @@ jobs:
           </vector>
           XML
           fi
+          NS=$(grep -rhoE 'namespace\s*=?\s*["'\''][^"'\'']+["'\'']' src_build/app/build.gradle* | head -n 1 | sed -E 's/.*["'\'']([^"'\'']+)["'\''].*/\1/')
+          [ -z "$NS" ] && NS="com.jarvis.assistant"
+          echo "Using R namespace: $NS.R"
+          find src_build -name '*.kt' | while read -r f; do
+            sed -i -E "s/^import [A-Za-z0-9_.]+\.R$/import $NS.R/" "$f"
+            if grep -qE '\bR\.(id|layout|drawable|string|color|style|xml|mipmap|dimen|attr)\b' "$f" && ! grep -q "^import $NS\.R$" "$f"; then
+              sed -i "0,/^package /s//&\n\nimport $NS.R/" "$f"
+            fi
+          done
 
       - uses: actions/setup-java@v4
         with:
