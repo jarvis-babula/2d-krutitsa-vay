@@ -50,14 +50,13 @@ jobs:
 
           extras = Path("app/src/main/java/com/kira/launcher/home/Extras.kt")
           if extras.exists():
-              lines = extras.read_text(encoding="utf-8").splitlines()
-              if len(lines) >= 50 and "requestDisallowInterceptTouchEvent" in lines[49]:
-                  lines[49] = re.sub(
-                      r'(\b[\w.]+)\.requestDisallowInterceptTouchEvent\(',
-                      r'(\1.parent as? android.view.ViewParent)?.requestDisallowInterceptTouchEvent(',
-                      lines[49]
-                  )
-                  extras.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              text = extras.read_text(encoding="utf-8")
+              text = re.sub(
+                  r'(?<!ViewParent\)\?\.)(\b[\w.]+)\.requestDisallowInterceptTouchEvent\(',
+                  r'(\1.parent as? android.view.ViewParent)?.requestDisallowInterceptTouchEvent(',
+                  text
+              )
+              extras.write_text(text, encoding="utf-8")
 
           home = Path("app/src/main/java/com/kira/launcher/home/HomeActivity.kt")
           if home.exists():
@@ -67,7 +66,7 @@ jobs:
                   'setOnLongClickListener { _ -> onItemLongPress(b, it)',
                   text
               )
-              text = text.replace("EdgePanel.NOTE_KEY", '"note_key"')
+              text = re.sub(r'(?:\b[A-Za-z_]\w*\s*\.\s*)*\bNOTE_KEY\b', '"note_key"', text)
               home.write_text(text, encoding="utf-8")
           PY
 
@@ -107,7 +106,7 @@ jobs:
             > build.log 2>&1
           RC=$?
           if [ $RC -ne 0 ]; then
-            grep -E "^e: |FAILURE:|What went wrong|Caused by:" -A 2 build.log | tail -n 30
+            grep -E "^e: " build.log
             exit $RC
           fi
 
