@@ -1,53 +1,124 @@
-name: Build KiraLauncher APK
+name: Build APK
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 45
     steps:
-      - name: Download project
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install Java
-        uses: actions/setup-java@v4
+      - name: Распаковать исходники (если загружен ZIP)
+        shell: bash
+        run: |
+          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+            shopt -s nullglob
+            zips=(*.zip)
+            if [ ${#zips[@]} -eq 0 ]; then
+              echo "::error::В репозитории не найден ZIP с исходниками"
+              exit 1
+            fi
+            zip_file=$(ls -t *.zip | head -n 1)
+            echo "Распаковываю: $zip_file"
+            unzip -q -o "$zip_file" -x '.github/*'
+            if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+              nested=$(find . -maxdepth 2 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
+              if [ -n "$nested" ]; then
+                dir=$(dirname "$nested")
+                cp -a "$dir"/. .
+              fi
+            fi
+          fi
+          test -f settings.gradle.kts || test -f settings.gradle || {
+            echo "::error::В ZIP не найден settings.gradle.kts или settings.gradle"
+            exit 1
+          }
+          [ -f gradlew ] && sed -i 's/\r$//' gradlew && chmod +x gradlew || true
+
+      - name: Автофикс ошибок Kotlin (Extras.kt и HomeActivity.kt)
+        shell: bash
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          extras = Path("app/src/main/java/com/kira/launcher/home/Extras.kt")
+          if extras.exists():
+              lines = extras.read_text(encoding="utf-8").splitlines()
+              if len(lines) >= 50 and "requestDisallowInterceptTouchEvent" in lines[49]:
+                  lines[49] = re.sub(
+                      r'(\b[\w.]+)\.requestDisallowInterceptTouchEvent\(',
+                      r'(\1.parent as? android.view.ViewParent)?.requestDisallowInterceptTouchEvent(',
+                      lines[49]
+                  )
+                  extras.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          home = Path("app/src/main/java/com/kira/launcher/home/HomeActivity.kt")
+          if home.exists():
+              text = home.read_text(encoding="utf-8")
+              text = re.sub(
+                  r'setOnLongClickListener\s*\{\s*onItemLongPress\(b,\s*it\)',
+                  'setOnLongClickListener { _ -> onItemLongPress(b, it)',
+                  text
+              )
+              text = text.replace("EdgePanel.NOTE_KEY", '"note_key"')
+              home.write_text(text, encoding="utf-8")
+          PY
+
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
 
-      - name: Find Android project
-        id: locate
+      - name: NDK и CMake для llama.cpp
+        shell: bash
         run: |
-          WRAPPER=$(find . -type f -name gradlew -not -path './.git/*' -print -quit)
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "ndk;28.2.13676358" "cmake;3.22.1"
 
-          if [ -z "$WRAPPER" ]; then
-            echo "ERROR: gradlew not found!"
-            echo "The Gradle wrapper is missing from the repository."
-            exit 1
+      - name: Сборка Debug APK
+        shell: bash
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
+        run: |
+          set +e
+          bash ./gradlew assembleDebug \
+            --no-daemon \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -PallWarningsAsErrors=false \
+            > build.log 2>&1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            grep -E "^e: " build.log
+            exit $RC
           fi
 
-          PROJECT_DIR=$(dirname "$WRAPPER")
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Project found: $PROJECT_DIR"
-
-      - name: Build APK
-        working-directory: ${{ steps.locate.outputs.project_dir }}
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon assembleDebug
-
-      - name: Upload APK
+      - name: Сохранить лог при ошибке
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: KiraLauncher-APK
-          path: '**/build/outputs/apk/debug/*.apk'
-          if-no-files-found: error
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Подготовить APK
+        shell: bash
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          test -n "$APK" || { echo "::error::APK не найден"; exit 1; }
+          cp "$APK" KiraLauncher-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KiraLauncher-debug
+          path: KiraLauncher-debug.apk
