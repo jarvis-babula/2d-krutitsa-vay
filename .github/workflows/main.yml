@@ -25,9 +25,23 @@ jobs:
               echo "::error::В репозитории не найден ZIP с исходниками"
               exit 1
             fi
-            zip_file=$(ls -t *.zip | head -n 1)
-            echo "Распаковываю: $zip_file"
-            unzip -q -o "$zip_file" -x '.github/*'
+
+            base_zip=""
+            for z in $(ls -t *.zip); do
+              if unzip -Z1 "$z" 2>/dev/null | grep -Eq '(^|/)settings\.gradle(\.kts)?$'; then
+                base_zip="$z"
+                break
+              fi
+            done
+
+            if [ -z "$base_zip" ]; then
+              echo "::error::Ни в одном ZIP не найден settings.gradle.kts или settings.gradle. Загрузи основной архив проекта (например, KiraLauncher-0.7.0-source.zip)"
+              exit 1
+            fi
+
+            echo "Распаковываю основной проект: $base_zip"
+            unzip -q -o "$base_zip" -x '.github/*'
+
             if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
               nested=$(find . -maxdepth 3 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
               if [ -n "$nested" ]; then
@@ -35,9 +49,17 @@ jobs:
                 cp -a "$dir"/. .
               fi
             fi
+
+            for z in $(ls -tr *.zip); do
+              if [ "$z" != "$base_zip" ]; then
+                echo "Накатываю патч: $z"
+                unzip -q -o "$z" -x '.github/*'
+              fi
+            done
           fi
+
           test -f settings.gradle.kts || test -f settings.gradle || {
-            echo "::error::В ZIP не найден settings.gradle.kts или settings.gradle"
+            echo "::error::Не удалось найти settings.gradle.kts или settings.gradle после распаковки"
             exit 1
           }
 
