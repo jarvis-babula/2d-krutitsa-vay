@@ -29,7 +29,7 @@ jobs:
             echo "Распаковываю: $zip_file"
             unzip -q -o "$zip_file" -x '.github/*'
             if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
-              nested=$(find . -maxdepth 2 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
+              nested=$(find . -maxdepth 3 \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | head -n 1)
               if [ -n "$nested" ]; then
                 dir=$(dirname "$nested")
                 cp -a "$dir"/. .
@@ -40,7 +40,6 @@ jobs:
             echo "::error::В ZIP не найден settings.gradle.kts или settings.gradle"
             exit 1
           }
-          [ -f gradlew ] && sed -i 's/\r$//' gradlew && chmod +x gradlew || true
 
       - name: Автофикс ошибок Kotlin (Extras.kt и HomeActivity.kt)
         shell: bash
@@ -78,6 +77,8 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
 
       - name: NDK и CMake для llama.cpp
         shell: bash
@@ -92,14 +93,21 @@ jobs:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
         run: |
           set +e
-          bash ./gradlew assembleDebug \
+          if [ -f gradlew ]; then
+            sed -i 's/\r$//' gradlew
+            chmod +x gradlew
+            GRADLE_CMD="./gradlew"
+          else
+            GRADLE_CMD="gradle"
+          fi
+          $GRADLE_CMD assembleDebug \
             --no-daemon \
             -Pkotlin.compiler.execution.strategy=in-process \
             -PallWarningsAsErrors=false \
             > build.log 2>&1
           RC=$?
           if [ $RC -ne 0 ]; then
-            grep -E "^e: " build.log
+            grep -E "^e: |FAILURE:|What went wrong|Caused by:" -A 2 build.log | tail -n 30
             exit $RC
           fi
 
